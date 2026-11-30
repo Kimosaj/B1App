@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { Box, Button, CircularProgress, Dialog, IconButton, Menu, MenuItem, Snackbar, TextField, Typography } from "@mui/material";
 import AddReactionOutlinedIcon from "@mui/icons-material/AddReactionOutlined";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
@@ -10,7 +11,7 @@ import MoreVertIcon from "@mui/icons-material/MoreVert";
 import SendIcon from "@mui/icons-material/Send";
 import { ApiHelper, Locale, PersonHelper, SocketHelper, SubscriptionManager, UserHelper } from "@churchapps/apphelper";
 import { SubscriptionToggle, SUBSCRIPTION_MESSAGE_TYPE } from "@churchapps/apphelper";
-import type { PersonInterface } from "@churchapps/helpers";
+import type { MessageInterface, PersonInterface } from "@churchapps/helpers";
 import { mobileTheme } from "../mobileTheme";
 import { Eyebrow, PersonAvatar, QuietEmpty, Sheet, TextLink } from "../kit";
 import { enterSends, formatMessageTime } from "../util";
@@ -214,7 +215,7 @@ export const GroupChatModal = ({
     SocketHelper.addHandler("message", handlerId + "-msg", () => { loadConversations(); });
     SocketHelper.addHandler("deleteMessage", handlerId + "-del", () => { loadConversations(); });
     // Own reactions are applied optimistically from the POST response; ignore the self-echo.
-    SocketHelper.addHandler("reaction", "GroupChatModal-Reaction", (data: any) => {
+    SocketHelper.addHandler("reaction", "GroupChatModal-Reaction", (data: { messageId?: string; personId?: string; emoji: string; added?: boolean } | null) => {
       if (!data?.messageId || data.personId === UserHelper.person?.id) return;
       applyReaction(data.messageId, data.emoji, !!data.added, false);
     });
@@ -356,7 +357,7 @@ export const GroupChatModal = ({
     setReactAnchor(null);
     if (!m.id) return;
     try {
-      const res: any = await ApiHelper.post(`/messages/${m.id}/reactions`, { emoji }, "MessagingApi");
+      const res: { added?: boolean } = await ApiHelper.post(`/messages/${m.id}/reactions`, { emoji }, "MessagingApi");
       applyReaction(m.id, emoji, !!res?.added, true);
     } catch {
       /* ignore */
@@ -389,16 +390,28 @@ export const GroupChatModal = ({
         const name = nameOf(m.personId);
         const prev = messages[i - 1];
         const showName = !isMine && (!prev || prev.personId !== m.personId);
+        const profileHref = m.personId ? `/mobile/community/${m.personId}` : undefined;
+        const sentAt = formatMessageTime(m.timeSent);
         const photo = p ? (() => { try { return PersonHelper.getPhotoUrl(p); } catch { return ""; } })() : "";
         const showActions = (isMine || isLeader) && !!m.id;
         const reactions = (m.reactions || []).filter((r) => r.count > 0);
         return (
           <Box key={m.id || `m-${i}`} sx={{ display: "flex", gap: "8px", alignItems: "flex-start", flexDirection: isMine ? "row-reverse" : "row" }}>
-            {!isMine && <Box sx={{ width: 32, flex: "none", pt: showName ? "22px" : 0 }}>{showName && <PersonAvatar name={name} src={photo || undefined} size={32} />}</Box>}
+            {!isMine && (
+              <Box sx={{ width: 32, flex: "none", pt: showName ? "22px" : 0 }}>
+                {showName && (profileHref
+                  ? <Box component={Link} href={profileHref} aria-label={name || undefined} data-testid="group-chat-sender-avatar" sx={{ display: "block", borderRadius: "50%" }}><PersonAvatar name={name} src={photo || undefined} size={32} /></Box>
+                  : <PersonAvatar name={name} src={photo || undefined} size={32} />)}
+              </Box>
+            )}
             <Box sx={{ maxWidth: "78%", minWidth: 0, display: "flex", flexDirection: "column", alignItems: isMine ? "flex-end" : "flex-start" }}>
               {showName && (
                 <Typography sx={{ fontSize: 13.5, lineHeight: "19px", color: tc.textSecondary, mb: "4px" }}>
-                  {[name, formatMessageTime(m.timeSent)].filter(Boolean).join(" · ")}
+                  {name && profileHref
+                    ? <Box component={Link} href={profileHref} data-testid="group-chat-sender-name" sx={{ color: "inherit", textDecoration: "none", fontWeight: 500, "&:hover": { textDecoration: "underline" } }}>{name}</Box>
+                    : name}
+                  {name && sentAt ? " · " : ""}
+                  {sentAt}
                 </Typography>
               )}
               <Box sx={{
@@ -514,7 +527,7 @@ export const GroupChatModal = ({
               {groupName || Locale.label("mobile.group.groupChat")}
             </Typography>
           </Box>
-          <SubscriptionToggle conversationId={conversationId} messages={allMessages as any} personId={myPersonId} />
+          <SubscriptionToggle conversationId={conversationId} messages={allMessages as MessageInterface[]} personId={myPersonId} />
         </Box>
       </Box>
       {strip && <Box sx={{ bgcolor: tc.surface, borderBottom: `1px solid ${tc.border}` }}>{strip}</Box>}

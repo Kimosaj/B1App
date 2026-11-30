@@ -9,7 +9,7 @@ import LinkIcon from "@mui/icons-material/Link";
 import { ApiHelper, DateHelper, Locale, PersonHelper, SUBSCRIPTION_MESSAGE_TYPE, UserHelper } from "@churchapps/apphelper";
 import { MarkdownPreviewLight } from "@churchapps/apphelper/markdown";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Permissions, type GroupInterface, type GroupJoinRequestInterface, type PersonInterface, type PlanInterface } from "@churchapps/helpers";
+import { Permissions, type ContactInfoInterface, type EventInterface, type GroupInterface, type GroupJoinRequestInterface, type PersonInterface, type PlanInterface } from "@churchapps/helpers";
 import { ConfigurationInterface } from "@/helpers/ConfigHelper";
 import { getFirstDayOfWeek } from "@/helpers/firstDayOfWeek";
 import { mobileTheme } from "../mobileTheme";
@@ -22,9 +22,12 @@ import { GroupChatModal, type ChatSubTab } from "../group/GroupChatModal";
 import { CreateEventModal } from "../group/CreateEventModal";
 import { GroupPlansTab } from "../group/GroupPlansTab";
 import { GroupLessonTakeHome } from "../group/GroupLessonTakeHome";
+import { GroupMuteSwitch } from "../group/GroupMuteSwitch";
 import { GroupFormsList, GroupFormsTab, useGroupFormAnswers, useLinkedForms } from "../group/GroupFormsTab";
 import { AnonymousGroupView } from "../group/AnonymousGroupView";
+import { ShareGroupAction } from "../group/ShareGroupAction";
 import { RequestToJoinDialog } from "./RequestToJoinDialog";
+import { GroupJoinRequests } from "../group/GroupJoinRequests";
 
 interface Props {
   id: string;
@@ -39,7 +42,7 @@ interface GroupMember {
     id: string;
     name?: { display?: string; first?: string; last?: string };
     photo?: string;
-    contactInfo?: any;
+    contactInfo?: ContactInfoInterface;
     householdId?: string;
   };
 }
@@ -74,7 +77,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 const truncate = (s: string, max = 120) => (s.length > max ? s.slice(0, max - 1) + "…" : s);
 const photoOf = (p?: GroupMember["person"]) => {
   if (!p?.photo) return undefined;
-  try { return PersonHelper.getPhotoUrl(p as any); } catch { return undefined; }
+  try { return PersonHelper.getPhotoUrl(p as PersonInterface); } catch { return undefined; }
 };
 const timeAgo = (t?: string) => {
   if (!t) return "";
@@ -139,8 +142,8 @@ const AuthenticatedGroupDetail = ({ idOrSlug, config }: { idOrSlug: string; conf
     router.replace(qs ? `${pathname}?${qs}` : pathname || "/mobile/groups");
   }, []);
 
-  const isValidGroup = (data: any): data is GroupWithExtras =>
-    !!data && typeof data === "object" && !!data.id;
+  const isValidGroup = (data: unknown): data is GroupWithExtras =>
+    !!data && typeof data === "object" && !!(data as GroupWithExtras).id;
 
   const { data: groupData, isLoading: groupLoading } = useQuery<GroupWithExtras | null>({
     queryKey: ["group-detail", id],
@@ -292,7 +295,7 @@ const AuthenticatedGroupDetail = ({ idOrSlug, config }: { idOrSlug: string; conf
     if (!currentPersonId || !groupId) return;
     setJoining(true);
     try {
-      const result: any = await ApiHelper.post(
+      const result: { redirect?: string } = await ApiHelper.post(
         "/groupmembers/self",
         { groupId },
         "MembershipApi"
@@ -340,7 +343,7 @@ const AuthenticatedGroupDetail = ({ idOrSlug, config }: { idOrSlug: string; conf
   const planTeaser = React.useMemo(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const dated = groupPlans.filter((p) => p.serviceDate).map((p) => ({ p, d: DateHelper.toDate(p.serviceDate as any) }));
+    const dated = groupPlans.filter((p) => p.serviceDate).map((p) => ({ p, d: DateHelper.toDate(p.serviceDate) }));
     const upcoming = dated.filter((x) => x.d >= today).sort((a, b) => a.d.getTime() - b.d.getTime());
     const past = dated.filter((x) => x.d < today).sort((a, b) => b.d.getTime() - a.d.getTime());
     return upcoming[0] || past[0] || null;
@@ -426,6 +429,7 @@ const AuthenticatedGroupDetail = ({ idOrSlug, config }: { idOrSlug: string; conf
           </Button>
         )}
         {renderJoinAction()}
+        <ShareGroupAction group={group} />
       </PageHead>
     </>
   );
@@ -546,6 +550,7 @@ const AuthenticatedGroupDetail = ({ idOrSlug, config }: { idOrSlug: string; conf
         </PlateSection>
       )}
       <PlateSection title={Locale.label("mobile.details.membersTab")} action={!membersUnavailable && allLink("members", Locale.label("mobile.group.allMembers"))}>
+        {isLeader && groupId && <GroupJoinRequests groupId={groupId} onApproved={refreshMembers} />}
         {renderMembersTeaser()}
       </PlateSection>
       <PlateSection title={Locale.label("mobile.details.tabResources")} action={allLink("resources", Locale.label("mobile.group.allResources"))}>
@@ -561,6 +566,7 @@ const AuthenticatedGroupDetail = ({ idOrSlug, config }: { idOrSlug: string; conf
       {hasAbout && aboutSection}
       {isMember && currentPersonId && (
         <PlateSection>
+          {groupId && <GroupMuteSwitch groupId={groupId} />}
           <TextLink danger disabled={joining} onClick={() => setLeaveDialogOpen(true)} data-testid="leave-group-button">{Locale.label("mobile.details.leaveGroup")}</TextLink>
         </PlateSection>
       )}
@@ -573,6 +579,7 @@ const AuthenticatedGroupDetail = ({ idOrSlug, config }: { idOrSlug: string; conf
     const list = (members || []).filter((m) => !q || memberName(m).toLowerCase().includes(q));
     return (
       <PlateSection>
+        {isLeader && groupId && <GroupJoinRequests groupId={groupId} onApproved={refreshMembers} />}
         <SearchField value={memberSearch} onChange={setMemberSearch} label={Locale.label("mobile.screens.searchMembers")} />
         {members === null && <Box sx={{ mt: "12px" }}>{[0, 1, 2].map((k) => <Skeleton key={k} variant="rounded" height={48} sx={{ mb: "8px" }} />)}</Box>}
         {members !== null && list.length === 0 && <QuietEmpty sx={{ mt: "12px" }}>{members.length === 0 ? Locale.label("mobile.details.noMembersYet") : Locale.label("mobile.screens.noMembersFound")}</QuietEmpty>}
@@ -686,7 +693,7 @@ const AuthenticatedGroupDetail = ({ idOrSlug, config }: { idOrSlug: string; conf
         <CreateEventModal
           open={!!editEvent}
           groupId={groupId}
-          event={editEvent as any}
+          event={editEvent as EventInterface | null}
           onClose={() => setEditEvent(null)}
           onSaved={() => {
             setEditEvent(null);

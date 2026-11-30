@@ -130,6 +130,119 @@ test.describe("Mobile event request (CA-1)", () => {
     }
   });
 
+  // #1650: a category groups rooms and resources under a heading; uncategorized items trail with no heading.
+  test("rooms and resources are grouped under their category headings", async ({ page }) => {
+    const jwt = await demoJwt();
+    const ctx = await request.newContext();
+    const auth = { headers: { Authorization: "Bearer " + jwt } };
+    const stamp = Date.now();
+    const category = `Zacchaeus Wing ${stamp}`;
+    const roomName = `Zacchaeus Stage ${stamp}`;
+    const gear = `Zacchaeus Gear ${stamp}`;
+    const resourceName = `Zacchaeus Mic ${stamp}`;
+    const roomId = (await (await ctx.post(`${API_BASE}/content/rooms`, { ...auth, data: [{ name: roomName, categoryName: category }] })).json())[0].id;
+    const resourceId = (await (await ctx.post(`${API_BASE}/content/resources`, { ...auth, data: [{ name: resourceName, categoryName: gear }] })).json())[0].id;
+    const listboxOrder = () => page.locator('[role="listbox"] > li').evaluateAll((els) => els.map((el) => ({
+      heading: el.classList.contains("MuiListSubheader-root"),
+      text: (el.textContent || "").trim()
+    })));
+    try {
+      await page.goto("/mobile/requestEvent");
+      await expect(mobileLogoutButton(page)).toBeVisible({ timeout: 30000 });
+      await page.getByTestId("booking-rooms").click();
+      await expect(page.getByRole("listbox").locator(".MuiListSubheader-root").filter({ hasText: category })).toBeVisible();
+      const rooms = await listboxOrder();
+      const h = rooms.findIndex((r) => r.heading && r.text === category);
+      const stage = rooms.findIndex((r) => !r.heading && r.text.startsWith(roomName));
+      const sanctuary = rooms.findIndex((r) => !r.heading && r.text.startsWith("Sanctuary"));
+      expect(h).toBeGreaterThanOrEqual(0);
+      expect(stage).toBeGreaterThan(h);
+      expect(sanctuary).toBeGreaterThan(stage);
+      expect(rooms.slice(sanctuary).some((r) => r.heading)).toBe(false);
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("listbox")).toHaveCount(0);
+
+      await page.getByTestId("booking-resources").click();
+      await expect(page.getByRole("listbox").locator(".MuiListSubheader-root").filter({ hasText: gear })).toBeVisible();
+      await expect(page.getByRole("option", { name: new RegExp(resourceName) })).toBeVisible();
+    } finally {
+      await ctx.delete(`${API_BASE}/content/rooms/${roomId}`, auth).catch(() => {});
+      await ctx.delete(`${API_BASE}/content/resources/${resourceId}`, auth).catch(() => {});
+      await ctx.dispose();
+    }
+  });
+
+  // #1653: the resource picker shows how many of an item the church has, the way rooms show seats.
+  test("resource picker shows the quantity on hand", async ({ page }) => {
+    const jwt = await demoJwt();
+    const ctx = await request.newContext();
+    const auth = { headers: { Authorization: "Bearer " + jwt } };
+    const stamp = Date.now();
+    const chairsName = `Zacchaeus Folding Chairs ${stamp}`;
+    const easelName = `Zacchaeus Easel ${stamp}`;
+    const saved = await (await ctx.post(`${API_BASE}/content/resources`, {
+      ...auth,
+      data: [{ name: chairsName, description: "Gray metal chairs", quantity: 70 }, { name: easelName, description: "Wooden easel", quantity: 1 }]
+    })).json();
+    try {
+      await page.goto("/mobile/requestEvent");
+      await expect(mobileLogoutButton(page)).toBeVisible({ timeout: 30000 });
+      await page.getByTestId("booking-resources").click();
+      const chairs = page.getByRole("option", { name: new RegExp(chairsName) });
+      await expect(chairs).toContainText("70 available");
+      await expect(chairs).toContainText("Gray metal chairs");
+      const easel = page.getByRole("option", { name: new RegExp(easelName) });
+      await expect(easel).toContainText("Wooden easel");
+      await expect(easel).not.toContainText("available");
+    } finally {
+      for (const r of saved) await ctx.delete(`${API_BASE}/content/resources/${r.id}`, auth).catch(() => {});
+      await ctx.dispose();
+    }
+  });
+
+  // #1652: a requester asks for part of a pooled resource (40 of 70 chairs) instead of the whole stock.
+  test("requester enters how many of a pooled resource they need", async ({ page }) => {
+    const jwt = await demoJwt();
+    const ctx = await request.newContext();
+    const auth = { headers: { Authorization: "Bearer " + jwt } };
+    const stamp = Date.now();
+    const chairsName = `Zacchaeus Folding Chairs ${stamp}`;
+    const easelName = `Zacchaeus Easel ${stamp}`;
+    const saved = await (await ctx.post(`${API_BASE}/content/resources`, {
+      ...auth,
+      data: [{ name: chairsName, quantity: 70 }, { name: easelName, quantity: 1 }]
+    })).json();
+    const [chairs, easel] = saved;
+    try {
+      await page.goto("/mobile/requestEvent");
+      await expect(mobileLogoutButton(page)).toBeVisible({ timeout: 30000 });
+      await page.getByTestId("request-title").locator("input").fill(`Test Request ${stamp}`);
+      await page.getByTestId("booking-resources").click();
+      await page.getByRole("option", { name: new RegExp(chairsName) }).click();
+      await page.getByRole("option", { name: new RegExp(easelName) }).click();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("listbox")).toHaveCount(0);
+
+      const qty = page.getByTestId("booking-resource-quantity-" + chairs.id);
+      await expect(qty).toHaveValue("1");
+      await expect(page.getByTestId("booking-resource-quantity-" + easel.id)).toHaveCount(0);
+      await qty.fill("40");
+      await expect(qty).toHaveValue("40");
+
+      const submitted = page.waitForRequest((req) => req.url().includes("/events/request") && req.method() === "POST");
+      await page.getByTestId("request-submit").click();
+      const body = (await submitted).postDataJSON();
+      expect(body.resources).toEqual(expect.arrayContaining([
+        { resourceId: chairs.id, quantity: 40 },
+        { resourceId: easel.id, quantity: 1 }
+      ]));
+      await expect(page.getByTestId("request-outcome")).toBeVisible({ timeout: 15000 });
+    } finally {
+      for (const r of saved) await ctx.delete(`${API_BASE}/content/resources/${r.id}`, auth).catch(() => {});
+      await ctx.dispose();
+    }
+  });
+
   test("no-approval room is approved immediately", async ({ page }) => {
     await fillRoomRequest(page, /Sanctuary/i);
     await expect(page.getByTestId("request-outcome")).toContainText(/Approved/i);

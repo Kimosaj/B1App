@@ -146,6 +146,115 @@ test.describe.serial("Mobile donate member giving settings", () => {
     await expect(page.getByRole("heading", { name: `${year} Annual Giving Statement` })).toBeVisible({ timeout: 30000 });
     await expect(page.getByTestId("print-church-logo")).toHaveCount(0);
   });
+
+  // Issue #1639: the member's statement prints their donor number in the donor block when one is set, and nothing when not.
+  const saveDonorNumber = async (donorNumber: string | null) => {
+    const ctx = await request.newContext();
+    const login = await (await ctx.post(`${MAIN_API}/membership/users/login`, { data: { email: "demo@b1.church", password: "password" } })).json();
+    const uc = (login.userChurches || []).find((c: any) => c.church?.id === "CHU00000001");
+    const headers = { Authorization: `Bearer ${uc.jwt}` };
+    const person = await (await ctx.get(`${MAIN_API}/membership/people/${uc.person.id}`, { headers })).json();
+    const res = await ctx.post(`${MAIN_API}/membership/people`, { headers, data: [{ ...person, donorNumber }] });
+    if (!res.ok()) throw new Error(`person save failed: ${res.status()}`);
+    await ctx.dispose();
+    return person.donorNumber as string | undefined;
+  };
+
+  test("printed statement shows the member's donor number only when one is set", async ({ page }) => {
+    const original = await saveDonorNumber("D-1639");
+    try {
+      await page.addInitScript(() => { window.print = () => {}; window.close = () => {}; window.history.back = () => {}; });
+      await page.goto(`/mobile/donate/print?year=${year}`);
+      await expect(page.getByTestId("statement-donor-number")).toHaveText("Donor Number: D-1639", { timeout: 30000 });
+
+      await saveDonorNumber(null);
+      await page.reload();
+      await expect(page.getByRole("heading", { name: `${year} Annual Giving Statement` })).toBeVisible({ timeout: 30000 });
+      await expect(page.getByText("Donor Number")).toHaveCount(0);
+    } finally {
+      await saveDonorNumber(original || null);
+    }
+  });
+});
+
+// B1Admin > Settings > Giving: a church-written tax disclaimer, and a statement year that starts in July.
+test.describe.serial("Mobile donate statement disclaimer and statement year", () => {
+  const MAIN_API = process.env.API_BASE || "http://localhost:8084";
+  const APP = process.env.BASE_URL || "http://grace.localtest.me:3301";
+  const DEMO_PERSON_ID = "PER00000082";
+  const DISCLAIMER = "Gifts to {churchName} are tax deductible as allowed by law. <b>x</b>";
+  // The statement year that contains today, with a July start, and the one before it.
+  const now = new Date();
+  const current = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1;
+  const previous = current - 1;
+  // March of the current July-June year's second half falls in the previous statement year, though it is the calendar year `current`.
+  const giftDate = `${current}-03-10`;
+  let batchId: string;
+
+  const apiAuth = async (ctx: APIRequestContext) => {
+    const login = await (await ctx.post(`${MAIN_API}/membership/users/login`, { data: { email: "demo@b1.church", password: "password" } })).json();
+    const uc = (login.userChurches || []).find((c: { church?: { id?: string } }) => c.church?.id === "CHU00000001");
+    return { headers: { Authorization: `Bearer ${uc.jwt}` } };
+  };
+
+  const saveSettings = async (values: Record<string, string>) => {
+    const ctx = await request.newContext();
+    const auth = await apiAuth(ctx);
+    const all: { keyName: string }[] = await (await ctx.get(`${MAIN_API}/membership/settings`, auth)).json();
+    const rows = Object.entries(values).map(([keyName, value]) => ({ ...(all.find((s) => s.keyName === keyName) || { churchId: "CHU00000001", keyName }), public: 1, value }));
+    const res = await ctx.post(`${MAIN_API}/membership/settings`, { ...auth, data: rows });
+    if (!res.ok()) throw new Error(`settings save failed: ${res.status()}`);
+    await ctx.post(`${APP}/api/revalidate/grace`);
+    await ctx.dispose();
+  };
+
+  test.beforeAll(async () => {
+    await saveSettings({ statementYearStartMonth: "7", statementDisclaimer: DISCLAIMER, memberGivingYears: "" });
+    const ctx = await request.newContext();
+    const auth = await apiAuth(ctx);
+    batchId = (await (await ctx.post(`${MAIN_API}/giving/donationbatches`, { ...auth, data: [{ name: "Zacchaeus Statement Year", batchDate: giftDate }] })).json())[0].id;
+    const donationId = (await (await ctx.post(`${MAIN_API}/giving/donations`, {
+      ...auth,
+      data: [{ batchId, personId: DEMO_PERSON_ID, donationDate: giftDate, amount: 123.45, currency: "usd", method: "Check", status: "complete" }]
+    })).json())[0].id;
+    await ctx.post(`${MAIN_API}/giving/funddonations`, { ...auth, data: [{ donationId, fundId: "FUN00000001", amount: 123.45 }] });
+    await ctx.dispose();
+  });
+
+  test.afterAll(async () => {
+    await saveSettings({ statementYearStartMonth: "", statementDisclaimer: "" });
+    if (!batchId) return;
+    const ctx = await request.newContext();
+    await ctx.delete(`${MAIN_API}/giving/donationbatches/${batchId}`, await apiAuth(ctx));
+    await ctx.dispose();
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => { window.print = () => {}; window.close = () => {}; window.history.back = () => {}; });
+  });
+
+  test("printed statement covers July to June and prints the church's disclaimer as plain text", async ({ page }) => {
+    await page.goto(`/mobile/donate/print?year=${previous}`);
+    await expect(page.getByRole("heading", { name: `${previous}–${current} Annual Giving Statement` })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByTestId("statement-period")).toHaveText(`Period: Jul 1, ${previous} - Jun 30, ${current}`);
+    await expect(page.locator("table").last()).toContainText("$123.45");
+    const disclaimer = page.getByTestId("statement-disclaimer");
+    await expect(disclaimer).toHaveText(/^Gifts to .+ are tax deductible as allowed by law\. <b>x<\/b>$/);
+    await expect(disclaimer).not.toContainText("{churchName}");
+    await expect(disclaimer.locator("b")).toHaveCount(0);
+
+    await page.goto(`/mobile/donate/print?year=${current}`);
+    await expect(page.getByRole("heading", { name: `${current}–${current + 1} Annual Giving Statement` })).toBeVisible({ timeout: 30000 });
+    await expect(page.getByText("$123.45")).toHaveCount(0);
+  });
+
+  test("history years are statement years", async ({ page }) => {
+    await page.goto("/mobile/donate?view=history");
+    const years = page.getByRole("group", { name: "Years" });
+    await expect(years.getByRole("button", { name: `${current}–${current + 1}`, exact: true })).toBeVisible({ timeout: 30000 });
+    await years.getByRole("button", { name: `${previous}–${current}`, exact: true }).click();
+    await expect(page.locator("main")).toContainText("$123.45");
+  });
 });
 
 // Mixed-currency giving: each gift keeps its own currency in the history list, but the Year-to-Date and
@@ -233,7 +342,8 @@ test.describe.serial("Mobile donate statement receipt formats", () => {
 
   // /membership/settings inserts a new row when no id is sent, so reuse existing ids
   // or every write leaves a duplicate key behind.
-  const setFormat = async (format: string) => {
+  const ORG_ADDRESS = "PO Box 100, Springfield, IL 62701";
+  const setFormat = async (format: string, orgAddress = ORG_ADDRESS, registrationNumber = REG_NUMBER) => {
     const ctx = await request.newContext();
     const res = await ctx.post(`${MAIN_API}/membership/users/login`, { data: { email: "demo@b1.church", password: "password" } });
     const body = await res.json();
@@ -242,7 +352,8 @@ test.describe.serial("Mobile donate statement receipt formats", () => {
     const existing: any[] = await (await ctx.get(`${MAIN_API}/membership/settings`, auth)).json();
     const values: Record<string, string> = {
       statementFormat: format,
-      statementRegistrationNumber: REG_NUMBER,
+      statementRegistrationNumber: registrationNumber,
+      statementOrgAddress: orgAddress,
       statementSignatory: "Pastor Grace Miller",
       statementCityOfIssue: "Toronto"
     };
@@ -266,7 +377,7 @@ test.describe.serial("Mobile donate statement receipt formats", () => {
   });
 
   test.afterAll(async () => {
-    await setFormat("");
+    await setFormat("", "", "");
   });
 
   test("Canada format adds the CRA receipt block to the donor statement", async ({ page }) => {
@@ -279,13 +390,27 @@ test.describe.serial("Mobile donate statement receipt formats", () => {
     await expect(block).toContainText("Place of issue: Toronto");
     await expect(block).toContainText("Eligible amount of gift for income tax purposes");
     await expect(block).toContainText("Canada Revenue Agency: canada.ca/charities-giving");
+    await expect(block).toContainText(ORG_ADDRESS);
+    // Already in the legal block, so not printed a second time with the church's details.
+    await expect(page.getByTestId("statement-tax-id")).toHaveCount(0);
+    await expect(page.getByTestId("statement-org-address")).toHaveCount(0);
   });
 
-  test("standard format prints no receipt block", async ({ page }) => {
+  test("standard format prints no receipt block, but prints the Tax ID and organization address", async ({ page }) => {
     await setFormat("");
     await page.goto("/mobile/donate/print");
     await expect(page.getByText("Statement Summary:")).toBeVisible({ timeout: 20000 });
     await expect(page.locator('[data-testid="statement-legal-block"]')).toHaveCount(0);
+    await expect(page.getByTestId("statement-tax-id")).toHaveText("Tax ID: " + REG_NUMBER);
+    await expect(page.getByTestId("statement-org-address")).toHaveText(ORG_ADDRESS);
+  });
+
+  test("standard format with a blank Tax ID and address prints neither", async ({ page }) => {
+    await setFormat("", "", "");
+    await page.goto("/mobile/donate/print");
+    await expect(page.getByText("Statement Summary:")).toBeVisible({ timeout: 20000 });
+    await expect(page.getByTestId("statement-tax-id")).toHaveCount(0);
+    await expect(page.getByTestId("statement-org-address")).toHaveCount(0);
   });
 });
 

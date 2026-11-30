@@ -4,8 +4,8 @@ import ReCAPTCHA from "react-google-recaptcha";
 import { Alert, Box, Button, CircularProgress, Divider, Icon, MenuItem, Select, Stack, TextField, Typography } from "@mui/material";
 import { ApiHelper, Locale } from "@churchapps/apphelper";
 import { getPaymentProvider, GuestCaptcha } from "@churchapps/apphelper/donations";
-import type { MemberEntryHandle, PaymentGateway } from "@churchapps/apphelper/donations";
-import { formatMoney, type RegistrationPayment } from "./useEventRegistration";
+import type { ChargeContext, MemberEntryHandle, PaymentGateway, PaymentProvider } from "@churchapps/apphelper/donations";
+import { formatMoney, type RegistrationPayment, type RegistrationResult } from "./useEventRegistration";
 
 interface SavedMethod {
   id: string;
@@ -32,17 +32,21 @@ interface Props {
   couponError: string;
   applyCoupon: () => void;
   removeCoupon: () => void;
-  onPay: (payment: RegistrationPayment) => Promise<any>;
-  onFinalized: (result: any) => void;
+  onPay: (payment: RegistrationPayment) => Promise<RegistrationResult | null>;
+  onFinalized: (result: RegistrationResult | null) => void;
   onBack: () => void;
   hideCoupon?: boolean;
   // Churches with no online giving: register now with a balance due, paid to the church later.
-  onPayLater?: () => Promise<any>;
+  onPayLater?: () => Promise<RegistrationResult | null>;
+  // The event also offers pay later beside online payment.
+  allowPayLater?: boolean;
+  // Charged now when attendee types take a deposit; the rest of amount stays as a balance.
+  dueNow?: number;
 }
 
 // Runs inside the provider's wrapper so its SDK context is available for finalize (e.g. 3DS).
 const PaymentEntry: React.FC<{
-  provider: any;
+  provider: PaymentProvider;
   gateway: PaymentGateway;
   churchId: string;
   personId?: string;
@@ -51,8 +55,8 @@ const PaymentEntry: React.FC<{
   amount: number;
   currency?: string;
   savedMethods: SavedMethod[];
-  onPay: (payment: RegistrationPayment) => Promise<any>;
-  onFinalized: (result: any) => void;
+  onPay: (payment: RegistrationPayment) => Promise<RegistrationResult | null>;
+  onFinalized: (result: RegistrationResult | null) => void;
 }> = ({ provider, gateway, churchId, personId, personEmail, personName, amount, currency, savedMethods, onPay, onFinalized }) => {
   const entryRef = useRef<MemberEntryHandle>(null);
   const hasSaved = savedMethods.length > 0;
@@ -88,6 +92,7 @@ const PaymentEntry: React.FC<{
     captchaRef.current?.reset();
   };
 
+  // Registrations carry no church or recurring info; the member entry only reads the fields below.
   const getContext = (): {
     provider: string;
     gatewayId?: string;
@@ -142,8 +147,8 @@ const PaymentEntry: React.FC<{
         }
       }
       onFinalized(result);
-    } catch (e: any) {
-      setError(e?.message || Locale.label("registration.errors.registrationFailed"));
+    } catch (e) {
+      setError((e as Error | undefined)?.message || Locale.label("registration.errors.registrationFailed"));
       resetCaptcha();
     } finally {
       setProcessing(false);
@@ -172,7 +177,7 @@ const PaymentEntry: React.FC<{
 
       {useNew && MemberEntry && (
         <Box sx={{ p: 1.5, border: "1px solid", borderColor: "divider", borderRadius: 1, mb: 2 }}>
-          <MemberEntry ref={entryRef} gateway={gateway} getContext={getContext} />
+          <MemberEntry ref={entryRef} gateway={gateway} getContext={getContext as () => ChargeContext} />
         </Box>
       )}
 
@@ -201,6 +206,7 @@ const PaymentEntry: React.FC<{
 
 export const RegistrationPaymentForm: React.FC<Props> = (props) => {
   const { churchId, personId, amount, summaryLines, subtotal, discountAmount, appliedCoupon } = props;
+  const chargeAmount = props.dueNow ?? amount;
   const [gateway, setGateway] = useState<PaymentGateway | null>(null);
   const [savedMethods, setSavedMethods] = useState<SavedMethod[]>([]);
   const [loading, setLoading] = useState(true);
@@ -212,22 +218,22 @@ export const RegistrationPaymentForm: React.FC<Props> = (props) => {
     let active = true;
     (async () => {
       try {
-        const resp: any = await ApiHelper.getAnonymous("/donate/gateways/" + churchId, "GivingApi");
+        const resp: PaymentGateway[] | { gateways?: PaymentGateway[] } = await ApiHelper.getAnonymous("/donate/gateways/" + churchId, "GivingApi");
         const list: PaymentGateway[] = Array.isArray(resp) ? resp : resp?.gateways || [];
-        const gw = list.find((g: any) => g.enabled !== false) || list[0] || null;
+        const gw = list.find((g) => g.enabled !== false) || list[0] || null;
         if (!active) return;
         setGateway(gw);
         if (gw && personId) {
-          const prov = getPaymentProvider((gw as any).provider);
+          const prov = getPaymentProvider(gw.provider);
           if (prov.capabilities.savedCard) {
             try {
-              const methods: any = await ApiHelper.get("/paymentmethods/personid/" + personId, "GivingApi");
+              const methods: SavedMethod[] = await ApiHelper.get("/paymentmethods/personid/" + personId, "GivingApi");
               if (active) setSavedMethods(Array.isArray(methods) ? methods : []);
             } catch { /* no saved methods */ }
           }
         }
-      } catch (e: any) {
-        if (active) setLoadError(e?.message || Locale.label("registration.payment.noGateway"));
+      } catch (e) {
+        if (active) setLoadError((e as Error | undefined)?.message || Locale.label("registration.payment.noGateway"));
       } finally {
         if (active) setLoading(false);
       }
@@ -235,7 +241,7 @@ export const RegistrationPaymentForm: React.FC<Props> = (props) => {
     return () => { active = false; };
   }, [churchId, personId]);
 
-  const provider = useMemo(() => (gateway ? getPaymentProvider((gateway as any).provider) : null), [gateway]);
+  const provider = useMemo(() => (gateway ? getPaymentProvider(gateway.provider) : null), [gateway]);
 
   const summary = (
     <Box sx={{ mb: 2 }}>
@@ -258,6 +264,18 @@ export const RegistrationPaymentForm: React.FC<Props> = (props) => {
           <Typography variant="body1" sx={{ fontWeight: 700 }}>{Locale.label("registration.payment.total")}</Typography>
           <Typography variant="body1" sx={{ fontWeight: 700 }} data-testid="reg-total">{formatMoney(amount, displayCurrency)}</Typography>
         </Box>
+        {chargeAmount < amount && (
+          <>
+            <Box sx={{ display: "flex", justifyContent: "space-between" }}>
+              <Typography variant="body2" sx={{ fontWeight: 600 }}>{Locale.label("registration.payment.dueToday")}</Typography>
+              <Typography variant="body2" sx={{ fontWeight: 600 }} data-testid="reg-due-today">{formatMoney(chargeAmount, displayCurrency)}</Typography>
+            </Box>
+            <Box sx={{ display: "flex", justifyContent: "space-between", color: "text.secondary" }}>
+              <Typography variant="body2">{Locale.label("registration.payment.balanceLater")}</Typography>
+              <Typography variant="body2" data-testid="reg-balance-later">{formatMoney(Math.round((amount - chargeAmount) * 100) / 100, displayCurrency)}</Typography>
+            </Box>
+          </>
+        )}
       </Stack>
     </Box>
   );
@@ -324,7 +342,7 @@ export const RegistrationPaymentForm: React.FC<Props> = (props) => {
               personId={personId}
               personEmail={props.personEmail}
               personName={props.personName}
-              amount={amount}
+              amount={chargeAmount}
               currency={props.currency}
               savedMethods={savedMethods}
               onPay={props.onPay}
@@ -339,13 +357,28 @@ export const RegistrationPaymentForm: React.FC<Props> = (props) => {
             personId={personId}
             personEmail={props.personEmail}
             personName={props.personName}
-            amount={amount}
+            amount={chargeAmount}
             currency={props.currency}
             savedMethods={savedMethods}
             onPay={props.onPay}
             onFinalized={props.onFinalized}
           />
         )
+      )}
+      {!loading && !loadError && gateway && props.allowPayLater && props.onPayLater && (
+        <Box sx={{ mt: 2 }}>
+          <Divider sx={{ mb: 2 }} />
+          <Typography variant="body2" sx={{ color: "text.secondary", mb: 1 }}>{Locale.label("registration.payment.payLaterCashCheck")}</Typography>
+          <Button
+            fullWidth
+            variant="outlined"
+            disabled={payingLater}
+            data-testid="reg-pay-later"
+            onClick={async () => { setPayingLater(true); try { await props.onPayLater?.(); } finally { setPayingLater(false); } }}
+          >
+            {payingLater ? Locale.label("registration.registering") : Locale.label("registration.payment.registerPayLater")}
+          </Button>
+        </Box>
       )}
       <Button sx={{ mt: 2 }} onClick={props.onBack}>{Locale.label("registration.back")}</Button>
       <Typography variant="caption" sx={{ display: "block", mt: 1, color: "text.secondary" }}>

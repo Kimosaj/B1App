@@ -13,7 +13,9 @@ import { ConfigurationInterface } from "@/helpers/ConfigHelper";
 import { EnvironmentHelper } from "@/helpers/EnvironmentHelper";
 import { mobileTheme } from "../mobileTheme";
 import { PageHead, Plate, PlateSection, QuietEmpty, RowList, TextLink } from "../kit";
-import { MediaFrame, SermonRow, sermonHref, sermonMeta, useChurchSermons } from "../SermonCard";
+import { MediaFrame, SermonRow, sermonHref, sermonMeta, useChurchPlaylists, useChurchSermons } from "../SermonCard";
+import { sermonThumbnail } from "@/helpers/sermonList";
+import { shareLink } from "@/helpers/shareLink";
 import { buildEmbedUrl, buildExternalUrl, sermonAudioUrl, sermonDownloadHref } from "../sermonAudio";
 
 interface Props {
@@ -36,7 +38,7 @@ export const SermonDetail = ({ id, config }: Props) => {
       if (churchId) {
         const list = await ApiHelper.getAnonymous(`/sermons/public/${churchId}`, "ContentApi");
         if (Array.isArray(list)) {
-          found = list.find((s: any) => s && s.id === id) || null;
+          found = list.find((s: SermonInterface) => s && s.id === id) || null;
         }
       }
       if (!found) {
@@ -65,7 +67,7 @@ export const SermonDetail = ({ id, config }: Props) => {
       try {
         const list = await ApiHelper.getAnonymous(`/playlists/public/${churchId}`, "ContentApi");
         if (Array.isArray(list)) {
-          const match = list.find((p: any) => p && p.id === playlistId) as PlaylistInterface | undefined;
+          const match = list.find((p: PlaylistInterface) => p && p.id === playlistId) as PlaylistInterface | undefined;
           return match?.title || null;
         }
       } catch {
@@ -80,6 +82,8 @@ export const SermonDetail = ({ id, config }: Props) => {
   });
 
   const { data: churchSermons = [] } = useChurchSermons(playlistId ? churchId : undefined);
+  // Series image stands in for sermons that have none of their own.
+  const { data: playlists = [] } = useChurchPlaylists(playlistId ? churchId : undefined);
   const inSeries = useMemo(() => churchSermons.filter((s) => s.playlistId === playlistId && s.id !== id).slice(0, 3), [churchSermons, playlistId, id]);
 
   const embedUrl = useMemo(() => buildEmbedUrl(sermon), [sermon]);
@@ -94,25 +98,9 @@ export const SermonDetail = ({ id, config }: Props) => {
     const title = sermon.title || Locale.label("mobile.screenTitles.sermonDetails");
     const text = `${Locale.label("mobile.details.checkOutSermon").replace("{}", title)} ${shareUrl}`.trim();
 
-    try {
-      if (typeof navigator !== "undefined" && typeof (navigator as any).share === "function") {
-        await (navigator as any).share({ title, text, url: shareUrl });
-        return;
-      }
-    } catch {
-
-    }
-
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        setSnackbar(Locale.label("mobile.details.linkCopied"));
-        return;
-      }
-    } catch {
-
-    }
-    setSnackbar(Locale.label("mobile.details.unableToShare"));
+    const result = await shareLink({ title, text, url: shareUrl });
+    if (result === "copied") setSnackbar(Locale.label("mobile.details.linkCopied"));
+    else if (result === "failed") setSnackbar(Locale.label("mobile.details.unableToShare"));
   }, [sermon, externalUrl]);
 
   const handleOpenExternal = useCallback(() => {
@@ -170,7 +158,7 @@ export const SermonDetail = ({ id, config }: Props) => {
             )
             : (
               <MediaFrame
-                src={sermon.thumbnail}
+                src={sermonThumbnail(sermon, playlists)}
                 kicker={playlistTitle || undefined}
                 title={sermonTitle}
                 play={canPlay}
@@ -233,7 +221,7 @@ export const SermonDetail = ({ id, config }: Props) => {
               action={<TextLink href={seriesHref}>{Locale.label("mobile.sermons.allInSeries")}</TextLink>}
             >
               {inSeries.length > 0
-                ? <RowList>{inSeries.map((s) => <SermonRow key={s.id} sermon={s} href={sermonHref(s, { playlistId, playlistTitle: playlistTitle || undefined })} />)}</RowList>
+                ? <RowList>{inSeries.map((s) => <SermonRow key={s.id} sermon={s} href={sermonHref(s, { playlistId, playlistTitle: playlistTitle || undefined })} playlists={playlists} />)}</RowList>
                 : <QuietEmpty>{Locale.label("mobile.sermons.noOtherSermons")}</QuietEmpty>}
             </PlateSection>
           )}

@@ -8,6 +8,7 @@ const DEMO_PERSON = "PER00000082";
 test.describe.serial("Mobile my cards and tasks", () => {
   let ctx: APIRequestContext;
   let headers: Record<string, string>;
+  let messagingHeaders: Record<string, string>;
   let cardId = "";
   let taskId = "";
 
@@ -17,6 +18,7 @@ test.describe.serial("Mobile my cards and tasks", () => {
     const uc = login.userChurches.find((c: any) => c.church?.id === "CHU00000001");
     const doing = uc.apis.find((a: any) => a.keyName === "DoingApi");
     headers = { Authorization: `Bearer ${doing.jwt}` };
+    messagingHeaders = { Authorization: `Bearer ${uc.apis.find((a: any) => a.keyName === "MessagingApi").jwt}` };
 
     // A card about Donald Clark on the Membership Class "Attended" step (no outcomes), assigned to the demo user.
     const card = await (await ctx.post(`${API}/doing/tasks/addToWorkflow`, {
@@ -163,5 +165,83 @@ test.describe.serial("Mobile my cards and tasks", () => {
     await page.goto("/mobile/dashboard");
     await expect(mobileSignedInChrome(page)).toBeVisible({ timeout: 30000 });
     await expect(page.locator("main").getByTestId("home-tasks-section")).toHaveCount(0);
+  });
+
+  // ChurchAppsSupport#1708: a task assigned to one of the member's groups is listed, and the group opens on its members.
+  test("a group task links to the group's members", async ({ page }) => {
+    const created = await (await ctx.post(`${API}/doing/tasks`, {
+      headers,
+      data: [{ title: "Plan the worship rehearsal schedule", status: "Open", assignedToType: "group", assignedToId: "GRP00000001", assignedToLabel: "Sunday Morning Service", createdByType: "person", createdById: "PER00000027", createdByLabel: "Michael Davis" }]
+    })).json();
+    const groupTaskId = created[0].id;
+    try {
+      await page.goto("/mobile/myTasks");
+      await expect(mobileSignedInChrome(page)).toBeVisible({ timeout: 30000 });
+      const row = page.getByRole("region", { name: "Tasks", exact: true }).getByTestId("task-row-task").filter({ hasText: "Plan the worship rehearsal schedule" });
+      await expect(row).toBeVisible({ timeout: 20000 });
+      await expect(row).toContainText("Sunday Morning Service");
+
+      await row.click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet.getByText("Assigned to", { exact: true })).toBeVisible({ timeout: 15000 });
+      const groupLink = sheet.getByTestId("task-assigned-group");
+      await expect(groupLink).toHaveText("Sunday Morning Service");
+      await expect(groupLink).toHaveAttribute("href", "/mobile/groups/GRP00000001?view=members");
+
+      await groupLink.click();
+      await expect(page).toHaveURL(/\/mobile\/groups\/GRP00000001\?view=members/, { timeout: 30000 });
+      await expect(page.getByRole("link", { name: /John Smith/ }).last()).toBeVisible({ timeout: 20000 });
+    } finally {
+      const task = await (await ctx.get(`${API}/doing/tasks/${groupTaskId}`, { headers })).json();
+      await ctx.post(`${API}/doing/tasks`, { headers, data: [{ ...task, status: "Closed", dateClosed: new Date().toISOString() }] });
+    }
+  });
+
+  // ChurchAppsSupport#1710: a task about a group links the group to its members, as an assigned group does.
+  test("a task about a group links to the group's members", async ({ page }) => {
+    const created = await (await ctx.post(`${API}/doing/tasks`, {
+      headers,
+      data: [{ title: "Share the service rehearsal plan", status: "Open", assignedToType: "person", assignedToId: DEMO_PERSON, assignedToLabel: "Demo User", createdByType: "person", createdById: "PER00000027", createdByLabel: "Michael Davis", associatedWithType: "group", associatedWithId: "GRP00000001", associatedWithLabel: "Sunday Morning Service" }]
+    })).json();
+    const aboutTaskId = created[0].id;
+    try {
+      await page.goto("/mobile/myTasks");
+      await expect(mobileSignedInChrome(page)).toBeVisible({ timeout: 30000 });
+      const row = page.getByRole("region", { name: "Tasks", exact: true }).getByTestId("task-row-task").filter({ hasText: "Share the service rehearsal plan" });
+      await expect(row).toBeVisible({ timeout: 20000 });
+
+      await row.click();
+      const sheet = page.getByRole("dialog");
+      await expect(sheet.getByText("About", { exact: true })).toBeVisible({ timeout: 15000 });
+      const groupLink = sheet.getByTestId("task-associated-group");
+      await expect(groupLink).toHaveText("Sunday Morning Service");
+      await expect(groupLink).toHaveAttribute("href", "/mobile/groups/GRP00000001?view=members");
+
+      await groupLink.click();
+      await expect(page).toHaveURL(/\/mobile\/groups\/GRP00000001\?view=members/, { timeout: 30000 });
+      await expect(page.getByRole("link", { name: /John Smith/ }).last()).toBeVisible({ timeout: 20000 });
+    } finally {
+      const task = await (await ctx.get(`${API}/doing/tasks/${aboutTaskId}`, { headers })).json();
+      await ctx.post(`${API}/doing/tasks`, { headers, data: [{ ...task, status: "Closed", dateClosed: new Date().toISOString() }] });
+    }
+  });
+
+  // ChurchAppsSupport#1635: tapping a "New Assignment" notification did nothing.
+  test("a task assignment notification opens the task", async ({ page }) => {
+    const marker = `New Assignment: Call Donald Clark about ushers ${Date.now()}`;
+    expect((await ctx.post(`${API}/messaging/notifications/create`, { headers: messagingHeaders, data: { peopleIds: [DEMO_PERSON], contentType: "task", contentId: taskId, message: marker } })).ok()).toBeTruthy();
+    try {
+      await page.goto("/mobile/notifications");
+      const row = page.locator("main").getByText(marker).first();
+      await expect(row).toBeVisible({ timeout: 30000 });
+      await row.click();
+      await expect(page).toHaveURL(/\/mobile\/myTasks\?task=/, { timeout: 30000 });
+      await expect(page.getByRole("dialog").getByText("Michael Davis", { exact: true })).toBeVisible({ timeout: 20000 });
+    } finally {
+      const mine: any[] = await (await ctx.get(`${API}/messaging/notifications/my`, { headers: messagingHeaders })).json().catch(() => []);
+      for (const n of Array.isArray(mine) ? mine : []) {
+        if (n.message === marker) await ctx.delete(`${API}/messaging/notifications/CHU00000001/${n.id}`, { headers: messagingHeaders }).catch(() => {});
+      }
+    }
   });
 });

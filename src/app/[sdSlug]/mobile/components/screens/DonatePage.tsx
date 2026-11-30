@@ -35,6 +35,7 @@ import UserContext from "@/context/UserContext";
 import { ConfigurationInterface } from "@/helpers/ConfigHelper";
 import { mobileTheme } from "../mobileTheme";
 import { memberGivingYearLimit } from "../../helpers/givingYears";
+import { currentStatementYear, parseStartMonth, statementYearLabel, statementYearOf } from "../../helpers/statementPeriod";
 import { churchCurrency } from "../../helpers/churchCurrency";
 import { BackVerb, BigNumber, FilterPills, PageHead, Plate, PlateSection, QuietEmpty, Row, RowList, StatusBadge, TextLink, useSliceView } from "../kit";
 
@@ -66,7 +67,7 @@ const campaignSx: SxProps<Theme> = {
   "& [data-testid^='campaign-card-'] + [data-testid^='campaign-card-']": { borderTop: `1px solid ${tc.border}`, mt: "18px", pt: "18px" }
 };
 
-const amountOf = (d: DonationInterface) => ((d as any).fund?.amount ?? (d as any).amount ?? 0) as number;
+const amountOf = (d: DonationInterface): number => d.fund?.amount ?? d.amount ?? 0;
 
 const Amount = ({ value, pending }: { value: string; pending?: boolean }) => (
   <Box sx={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "4px", flex: "none" }}>
@@ -87,8 +88,10 @@ function DonatePageInner({ config }: Props) {
   const donationsEnabled = isAuthenticated;
   const pathname = usePathname() || "/mobile/donate";
   const [view, setView] = useSliceView();
-  const currentYear = new Date().getFullYear();
   const settings = config?.appearance as Record<string, unknown> | undefined;
+  // Years here are statement years (B1Admin > Settings > Giving "Statement year starts in"), so each year matches its printed statement.
+  const startMonth = parseStartMonth(settings?.statementYearStartMonth);
+  const currentYear = currentStatementYear(startMonth);
   const yearLimit = memberGivingYearLimit(settings);
   const historyVisible = yearLimit > 0;
   const latestYear = Math.min(currentYear, yearLimit);
@@ -163,14 +166,14 @@ function DonatePageInner({ config }: Props) {
     queryKey: ["donate-subscriptions", customerId],
     queryFn: async () => {
       if (!customerId) return [];
-      const subResult: any = await ApiHelper.get(
+      const subResult: { data?: SubscriptionRow[] } = await ApiHelper.get(
         "/customers/" + customerId + "/subscriptions",
         "GivingApi"
       );
-      const rows: any[] = subResult?.data || [];
+      const rows: SubscriptionRow[] = subResult?.data || [];
       return Promise.all(
         rows.map(async (s): Promise<SubscriptionRow> => {
-          const funds: any = await ApiHelper.get(
+          const funds: SubscriptionRow["funds"] = await ApiHelper.get(
             "/subscriptionfunds?subscriptionId=" + s.id,
             "GivingApi"
           );
@@ -198,13 +201,13 @@ function DonatePageInner({ config }: Props) {
   }, [message]);
 
   const toChurchCurrency = (d: DonationInterface) =>
-    CurrencyHelper.convertAmount(amountOf(d), (d as any).currency || pageCurrency, pageCurrency, exchangeRates);
+    CurrencyHelper.convertAmount(amountOf(d), d.currency || pageCurrency, pageCurrency, exchangeRates);
   const isConvertedGift = (d: DonationInterface) => {
-    const giftCurrency = ((d as any).currency || pageCurrency).toUpperCase();
+    const giftCurrency = (d.currency || pageCurrency).toUpperCase();
     return giftCurrency !== pageCurrency.toUpperCase() && !!exchangeRates[giftCurrency];
   };
-  const giftYear = (d: DonationInterface) => DateHelper.toDate(d.donationDate).getFullYear();
-  const donations = useMemo(() => allDonations.filter((d) => giftYear(d) <= yearLimit), [allDonations, yearLimit]);
+  const giftYear = (d: DonationInterface) => statementYearOf(DateHelper.toDate(d.donationDate), startMonth) ?? 0;
+  const donations = useMemo(() => allDonations.filter((d) => giftYear(d) <= yearLimit), [allDonations, yearLimit, startMonth]);
 
   const sortedDonations = useMemo(
     () => [...donations].sort((a, b) => DateHelper.toDate(b.donationDate).getTime() - DateHelper.toDate(a.donationDate).getTime()),
@@ -214,24 +217,24 @@ function DonatePageInner({ config }: Props) {
   const summarize = (list: DonationInterface[]) => ({
     total: list.reduce((sum, d) => sum + toChurchCurrency(d), 0),
     count: list.length,
-    pending: list.filter((d) => (d as any).status === "pending").length,
+    pending: list.filter((d) => d.status === "pending").length,
     isConverted: list.some(isConvertedGift)
   });
 
   const ytd = useMemo(
     () => summarize(donations.filter((d) => giftYear(d) === latestYear)),
-    [donations, pageCurrency, exchangeRates, latestYear]
+    [donations, pageCurrency, exchangeRates, latestYear, startMonth]
   );
 
   const years = useMemo(() => {
     const set = new Set<number>([latestYear]);
     donations.forEach((d) => set.add(giftYear(d)));
     return [...set].sort((a, b) => b - a);
-  }, [donations, latestYear]);
+  }, [donations, latestYear, startMonth]);
 
   const historyDonations = useMemo(
     () => (historyYear === "all" ? sortedDonations : sortedDonations.filter((d) => String(giftYear(d)) === historyYear)),
-    [sortedDonations, historyYear]
+    [sortedDonations, historyYear, startMonth]
   );
   const history = useMemo(() => summarize(historyDonations), [historyDonations, pageCurrency, exchangeRates]);
 
@@ -239,10 +242,10 @@ function DonatePageInner({ config }: Props) {
 
   const getSubPaymentMethod = (sub: SubscriptionRow) => {
     const pm = (paymentMethods || []).find(
-      (p) => (p as any).id === (sub.default_payment_method || sub.default_source)
+      (p) => p.id === (sub.default_payment_method || sub.default_source)
     );
     if (!pm) return Locale.label("mobile.screens.paymentMethodNotFound");
-    return `${(pm as any).name} ****${(pm as any).last4 || ""}`;
+    return `${pm.name} ****${pm.last4 || ""}`;
   };
 
   const handlePrintStatement = (year?: string) => {
@@ -276,15 +279,15 @@ function DonatePageInner({ config }: Props) {
   }
 
   const donationRow = (d: DonationInterface, i: number) => {
-    const method = (d as any).method;
-    const methodDetails = (d as any).methodDetails;
+    const method = d.method;
+    const methodDetails = d.methodDetails;
     const subtitle = DateHelper.prettyDate(DateHelper.toDate(d.donationDate)) + (method ? ` · ${method}${methodDetails ? ` - ${methodDetails}` : ""}` : "");
     return (
       <Row
-        key={(d as any).id || i}
-        title={(d as any).fund?.name || "—"}
+        key={d.id || i}
+        title={d.fund?.name || "—"}
         subtitle={subtitle}
-        trailing={<Amount value={CurrencyHelper.formatCurrencyWithLocale(amountOf(d), (d as any).currency || pageCurrency)} pending={(d as any).status === "pending"} />}
+        trailing={<Amount value={CurrencyHelper.formatCurrencyWithLocale(amountOf(d), d.currency || pageCurrency)} pending={d.status === "pending"} />}
       />
     );
   };
@@ -382,7 +385,7 @@ function DonatePageInner({ config }: Props) {
       }
       group.items.push(d);
     });
-    const yearOptions = [...years.map((y) => ({ value: String(y), label: String(y) })), { value: "all", label: Locale.label("mobile.giving.allYears") }];
+    const yearOptions = [...years.map((y) => ({ value: String(y), label: statementYearLabel(y, startMonth) })), { value: "all", label: Locale.label("mobile.giving.allYears") }];
     return (
       <Box>
         {backToGiving}
@@ -438,7 +441,7 @@ function DonatePageInner({ config }: Props) {
           <PlateSection><QuietEmpty>{Locale.label("mobile.screens.onlineGivingNotSetUp")}</QuietEmpty></PlateSection>
         )}
         {historyVisible && (
-          <PlateSection title={String(latestYear)} action={<TextLink href={sliceHref("history")}>{Locale.label("mobile.giving.allHistory")}</TextLink>}>
+          <PlateSection title={statementYearLabel(latestYear, startMonth)} action={<TextLink href={sliceHref("history")}>{Locale.label("mobile.giving.allHistory")}</TextLink>}>
             <Box data-testid="giving-ytd-total"><BigNumber>{CurrencyHelper.formatCurrencyWithLocale(ytd.total || 0, pageCurrency)}</BigNumber></Box>
             <Typography sx={{ fontSize: 13.5, color: tc.textSecondary }}>
               {latestYear === currentYear

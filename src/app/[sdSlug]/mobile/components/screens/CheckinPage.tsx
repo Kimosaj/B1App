@@ -55,9 +55,14 @@ const Intro = ({ children }: { children: React.ReactNode }) => (
 );
 
 // The Api answers a blocked check-in with 409 and a JSON body; ApiHelper rethrows that body as the message.
-const checkinErrorLabel = (e: any) => {
+interface CheckinGateResponse {
+  error?: string;
+  groups?: { groupName?: string }[];
+}
+
+const checkinErrorLabel = (e: unknown) => {
   try {
-    const body = JSON.parse(e?.message || "");
+    const body: CheckinGateResponse | null = JSON.parse((e as Error | undefined)?.message || "");
     const reason = body?.error;
     if (reason === "notOpen") return Locale.label("mobile.screens.checkinNotOpen");
     if (reason === "capacity") return Locale.label("mobile.screens.checkinFull");
@@ -129,7 +134,8 @@ const ServicesStep = ({ onSelected }: { onSelected: () => void }) => {
         householdId
           ? ApiHelper.get("/people/household/" + householdId, "MembershipApi").then(
             (members: PersonInterface[]) => {
-              CheckinHelper.householdMembers = members;
+              // Inactive members stay (they may be returning); deceased never show.
+              CheckinHelper.householdMembers = (members || []).filter((m) => m.membershipStatus !== "Deceased");
             }
           )
           : Promise.resolve().then(() => {

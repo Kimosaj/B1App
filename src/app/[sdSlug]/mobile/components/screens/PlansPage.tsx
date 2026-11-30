@@ -14,6 +14,8 @@ import UserContext from "@/context/UserContext";
 import { ConfigurationInterface } from "@/helpers/ConfigHelper";
 import { mobileTheme } from "../mobileTheme";
 import { BlockoutDatesSection } from "../plans/BlockoutDatesSection";
+import { SchedulingPreferencesSection } from "../plans/SchedulingPreferencesSection";
+import { ServingCalendarSection } from "../plans/ServingCalendarSection";
 import { ConfirmDeclineSheet } from "../ConfirmDeclineSheet";
 import { BackVerb, FilterPills, PageHead, Plate, PlateSection, QuietEmpty, Row, RowList, StatusBadge, TextLink, useSliceView, type BadgeTone } from "../kit";
 
@@ -46,6 +48,8 @@ const getStartOfToday = () => {
   d.setHours(0, 0, 0, 0);
   return d;
 };
+
+const ACCEPT_ALL = "__all__";
 
 const rowKey = (row: AssignmentRow) => row.assignmentId || `${row.planId}-${row.position}`;
 
@@ -150,6 +154,7 @@ export const PlansPage = ({ config: _config }: Props) => {
   }, [assignments, positions, plans, startOfToday]);
 
   const needsReply = upcomingRows.filter((r) => normalizeStatus(r.status) === "unconfirmed");
+  const acceptable = needsReply.filter((r) => !!r.assignmentId);
   const scheduled = upcomingRows.filter((r) => normalizeStatus(r.status) !== "unconfirmed");
   const confirmedCount = upcomingRows.filter((r) => ["confirmed", "accepted"].includes(normalizeStatus(r.status))).length;
 
@@ -162,16 +167,39 @@ export const PlansPage = ({ config: _config }: Props) => {
   const thisYear = startOfToday.getFullYear();
   const pastThisYear = pastRows.filter((r) => r.serviceDate.getFullYear() === thisYear);
 
-  const respond = async (row: AssignmentRow, action: "accept" | "decline") => {
+  const respond = async (row: AssignmentRow, action: "accept" | "decline", declineReason = "") => {
     if (!row.assignmentId || respondingId) return;
     setRespondingId(row.assignmentId);
     setRespondError("");
     try {
-      await ApiHelper.post(`/assignments/${action}/${row.assignmentId}`, [], "DoingApi");
+      await ApiHelper.post(`/assignments/${action}/${row.assignmentId}`, action === "decline" ? { declineReason } : [], "DoingApi");
       await queryClient.invalidateQueries({ queryKey: assignmentsKey });
-    } catch (err: any) {
-      setRespondError(err?.message || Locale.label("mobile.details.unableToRespond").replace("{}", action));
+    } catch (err) {
+      setRespondError((err as Error | undefined)?.message || Locale.label("mobile.details.unableToRespond").replace("{}", action));
     } finally {
+      setRespondingId("");
+    }
+  };
+
+  // Sequential, so a failure part way leaves an exact count; the rows that failed stay in Needs your reply.
+  const acceptAll = async () => {
+    const rows = acceptable;
+    if (rows.length < 2 || respondingId) return;
+    setRespondingId(ACCEPT_ALL);
+    setRespondError("");
+    let accepted = 0;
+    for (const row of rows) {
+      try {
+        await ApiHelper.post(`/assignments/accept/${row.assignmentId}`, [], "DoingApi");
+        accepted++;
+      } catch {
+        // Keep going; the count below reports what's left.
+      }
+    }
+    try {
+      await queryClient.invalidateQueries({ queryKey: assignmentsKey });
+    } finally {
+      if (accepted < rows.length) setRespondError(Locale.label("mobile.serving.acceptAllPartial").replace("{}", String(accepted)).replace("{}", String(rows.length)));
       setRespondingId("");
     }
   };
@@ -203,7 +231,7 @@ export const PlansPage = ({ config: _config }: Props) => {
   );
 
   const renderNeedsReply = (row: AssignmentRow) => {
-    const busy = respondingId === row.assignmentId;
+    const busy = respondingId === row.assignmentId || respondingId === ACCEPT_ALL;
     return (
       <Box key={rowKey(row)} sx={{ "& + &": { borderTop: `1px solid ${tc.border}`, pt: "16px", mt: "16px" } }}>
         <Box sx={{ display: "flex", justifyContent: "space-between", gap: "12px", alignItems: "flex-start" }}>
@@ -266,10 +294,17 @@ export const PlansPage = ({ config: _config }: Props) => {
       </PageHead>
       <Plate>
         {needsReply.length > 0 && (
-          <PlateSection title={Locale.label("mobile.serving.needsReply")}>
+          <PlateSection
+            title={Locale.label("mobile.serving.needsReply")}
+            action={acceptable.length > 1 ? (
+              <TextLink onClick={acceptAll} disabled={!!respondingId} data-testid="plans-accept-all">
+                {respondingId === ACCEPT_ALL ? Locale.label("mobile.serving.acceptAllAccepting") : Locale.label("mobile.serving.acceptAll")}
+              </TextLink>
+            ) : undefined}
+          >
             {needsReply.map(renderNeedsReply)}
             {respondError && <Typography role="alert" sx={{ mt: "10px", fontSize: 13.5, color: tc.error }}>{respondError}</Typography>}
-            <ConfirmDeclineSheet open={!!declineRow} onClose={() => setDeclineRow(null)} onConfirm={() => { if (declineRow) respond(declineRow, "decline"); }} />
+            <ConfirmDeclineSheet open={!!declineRow} onClose={() => setDeclineRow(null)} onConfirm={(reason) => { if (declineRow) respond(declineRow, "decline", reason); }} />
           </PlateSection>
         )}
         <PlateSection
@@ -283,6 +318,8 @@ export const PlansPage = ({ config: _config }: Props) => {
           )}
         </PlateSection>
         {loggedIn && <BlockoutDatesSection enabled={loggedIn} />}
+        {loggedIn && <SchedulingPreferencesSection enabled={loggedIn} />}
+        {loggedIn && <ServingCalendarSection />}
         <PlateSection
           title={Locale.label("mobile.screens.tabPast")}
           action={<TextLink onClick={() => setView("past")}>{Locale.label("mobile.serving.pastAssignments")}</TextLink>}
