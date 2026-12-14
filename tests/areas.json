@@ -52,7 +52,7 @@
     },
     "auth": {
       "src": ["src/app/[sdSlug]/(public)/login/**", "src/app/[sdSlug]/(public)/logout/**", "src/app/[sdSlug]/mobile/logout/**", "src/app/[sdSlug]/mobile/components/screens/LoginPage.tsx", "src/app/[sdSlug]/mobile/hooks/hydrateUserSession.ts", "src/components/Login.tsx", "src/components/LoginClient.tsx", "src/components/AuthGuard.tsx"],
-      "specs": ["auth-flow.spec.ts", "two-factor-login.spec.ts", "mobile-login-email-code.spec.ts", "mobile-logout.spec.ts", "mobile-session-survives-refresh.spec.ts", "mobile-community-contact-visibility.spec.ts", "hide-public-site.spec.ts"]
+      "specs": ["auth-flow.spec.ts", "two-factor-login.spec.ts", "mobile-login-email-code.spec.ts", "mobile-login-no-account.spec.ts", "mobile-logout.spec.ts", "mobile-session-survives-refresh.spec.ts", "mobile-community-contact-visibility.spec.ts", "hide-public-site.spec.ts"]
     },
     "mobileGroups": {
       "src": ["src/app/[sdSlug]/mobile/components/screens/GroupsPage.tsx", "src/app/[sdSlug]/mobile/components/details/GroupDetail.tsx", "src/app/[sdSlug]/mobile/components/details/RequestToJoinDialog.tsx", "src/app/[sdSlug]/mobile/components/group/**", "src/components/eventCalendar/**"],
@@ -75,7 +75,7 @@
       "specs": ["mobile-notification-prefs.spec.ts", "mobile-push-no-server-keys.spec.ts", "mobile-delete.spec.ts", "mobile-misc.spec.ts", "mobile-groups-join.spec.ts", "webpush-api.spec.ts"]
     },
     "me": {
-      "src": ["src/app/[sdSlug]/mobile/components/screens/MePage.tsx", "src/app/[sdSlug]/mobile/components/screens/ProfileEditPage.tsx", "src/app/[sdSlug]/mobile/components/screens/MyAttendancePage.tsx", "src/app/[sdSlug]/mobile/components/screens/MyFormsPage.tsx", "src/app/[sdSlug]/mobile/components/screens/MyRequestsPage.tsx", "src/app/[sdSlug]/mobile/components/screens/MyTasksPage.tsx", "src/app/[sdSlug]/mobile/components/screens/CardSheet.tsx", "src/app/[sdSlug]/mobile/helpers/myRecords.ts"],
+      "src": ["src/app/[sdSlug]/mobile/components/screens/MePage.tsx", "src/app/[sdSlug]/mobile/components/screens/ProfileEditPage.tsx", "src/app/[sdSlug]/mobile/components/screens/MyAttendancePage.tsx", "src/app/[sdSlug]/mobile/components/screens/MyFormsPage.tsx", "src/app/[sdSlug]/mobile/components/screens/MyRequestsPage.tsx", "src/app/[sdSlug]/mobile/components/screens/RequestMessagesSheet.tsx", "src/app/[sdSlug]/mobile/components/screens/MyTasksPage.tsx", "src/app/[sdSlug]/mobile/components/screens/CardSheet.tsx", "src/app/[sdSlug]/mobile/helpers/myRecords.ts"],
       "specs": ["mobile-me.spec.ts", "mobile-profile*.spec.ts", "mobile-signed-out-screens.spec.ts", "mobile-my-tasks.spec.ts", "mobile-request-event.spec.ts", "mobile-misc.spec.ts"]
     },
     "requestEvent": {

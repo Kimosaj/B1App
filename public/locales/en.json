@@ -116,30 +116,13 @@
     "nav": "Footer"
   },
   "groups": {
-    "add": "Add",
-    "addLinks": "Add Links",
-    "addLinksInfo": "Link could be of Google Drive, Hosted Lesson PDF, etc.",
-    "addedLinks": "Added Links",
     "confirmDelete": "Are you sure you wish to delete '{}'?",
     "deleteFileLabel": "Delete file {}",
     "deleteLinkLabel": "Delete link {}",
-    "files": "Files",
-    "linkText": "Link Text",
-    "linkTextLabel": "Link display text",
-    "linkUrl": "Link Url",
-    "linkUrlLabel": "Link URL",
     "noDescription": "No Description Provided.",
     "noGroups": "No groups found",
-    "storageInfo": "100 MB of storage space is provided for free for storing PDFs and other documents commonly needed. A church admin can link Google Drive, Dropbox, OneDrive or an S3 bucket for more space.",
-    "upload": "Upload",
-    "uploadedFiles": "Uploaded Files",
     "usedSpace": "Used space: {} / 100MB",
-    "usedSpaceUnlimited": "Used space: {}",
-    "validate": {
-      "linkText": "Please enter valid text",
-      "linkUrl": "Please enter link",
-      "unauthorized": "Unauthorized to add links"
-    }
+    "usedSpaceUnlimited": "Used space: {}"
   },
   "groupsPage": {
     "allCampuses": "All campuses",
@@ -176,9 +159,6 @@
     "memberPortal": "Member Portal",
     "openNav": "Open navigation menu",
     "userMenu": "User menu"
-  },
-  "iconPicker": {
-    "selectIcon": "Select {} icon"
   },
   "login": {
     "login": "Login",
@@ -546,7 +526,6 @@
       "invalidUrl": "Enter a web address that starts with http:// or https://",
       "joinRequestFailed": "That request could not be updated. Try again.",
       "joinRequests": "Join requests",
-      "lastTaken": "Last taken {}",
       "leaderLowercase": "leader",
       "leaderNotes": "Leader notes",
       "leaders": "Leaders",
@@ -716,7 +695,6 @@
       "desktopStep3": "Follow the install instructions on your phone",
       "desktopSubtitle": "Scan the QR code with your phone camera — you'll land right back on this page to install.",
       "desktopTitle": "Install on your phone",
-      "heroBody": "Add the {} app to your home screen for fast, full-screen access to sermons, events, giving, and community — wherever the week takes you.",
       "iosNote": "Using Chrome or another browser on iPhone? Apple requires Safari to install web apps. There is no one-tap install button — the steps above are the Apple way.",
       "iosStep1Body": "iPhone installs only work in Safari. If you're in Chrome, tap the share icon and choose [Open in Safari].",
       "iosStep1Title": "Open in Safari",
@@ -1080,6 +1058,9 @@
       "lede": "Rooms and equipment you've asked for.",
       "location": "Location (optional)",
       "locationHelp": "For events away from the church building, e.g. City Park, shelter 3.",
+      "messageStaff": "Message staff",
+      "messagesCount": "Messages ({})",
+      "messagesLede": "Messages between you and church staff about this request.",
       "myRequests": "My Requests",
       "noBookingItems": "No rooms or resources selected.",
       "noPast": "No past requests.",
@@ -1300,9 +1281,6 @@
       "visibilityPreferencesSaved": "Visibility preferences saved.",
       "volunteerBrowseBody": "There are no volunteer opportunities available right now. Check back soon!",
       "volunteerFull": "Full",
-      "volunteerOpen": "{} open",
-      "volunteerPositionOpen": "{} ({} open)",
-      "volunteerPositionsFilled": "{} of {} positions filled",
       "watchLive": "Watch Live",
       "website": "Website",
       "youreCheckedIn": "You're checked in!"
@@ -1326,10 +1304,10 @@
       "watchLatest": "Watch latest"
     },
     "serving": {
-      "addBlockoutTitle": "Add blockout dates",
       "acceptAll": "Accept all",
       "acceptAllAccepting": "Accepting…",
       "acceptAllPartial": "Accepted {} of {}. The rest still need your reply; try again.",
+      "addBlockoutTitle": "Add blockout dates",
       "addDates": "Add dates",
       "allFilter": "All",
       "allTeams": "All teams",
@@ -1499,7 +1477,6 @@
     "free": "Free",
     "mine": {
       "answerQuestions": "Answer questions",
-      "balanceDue": "Balance due: {}",
       "balanceLabel": "Balance due",
       "cancel": "Cancel Registration",
       "cancelConfirm": "Are you sure you want to cancel this registration? This action cannot be undone.",
@@ -1523,8 +1500,8 @@
       "noGateway": "Online payment is not available for this event.",
       "orderSummary": "Order Summary",
       "payAndRegister": "Pay {} & Register",
-      "payLaterNote": "You can register now and pay the church directly.",
       "payLaterCashCheck": "Or register now and pay by cash or check at the event.",
+      "payLaterNote": "You can register now and pay the church directly.",
       "registerPayLater": "Register and Pay Later",
       "subtotalNote": "subtotal before discounts",
       "title": "Payment",

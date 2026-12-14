@@ -68,6 +68,26 @@ test.describe.serial("Mobile my cards and tasks", () => {
     await expect(taskSheet.getByTestId("task-contact-email")).toHaveAttribute("href", "mailto:donald.clark@email.com");
   });
 
+  // ChurchAppsSupport#1731: a plain task assigned without a first note still lets the assignee start its notes.
+  test("the assignee can add the first note to a plain task", async ({ page }) => {
+    await page.goto("/mobile/me");
+    await expect(mobileSignedInChrome(page)).toBeVisible({ timeout: 30000 });
+    const tasks = page.locator("main").getByTestId("me-tasks-section");
+    await tasks.getByTestId("task-row-task").filter({ hasText: "Call Donald Clark about ushers" }).click();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByText("Michael Davis", { exact: true })).toBeVisible({ timeout: 15000 });
+    await expect(sheet.getByText("Notes", { exact: true })).toBeVisible();
+
+    const composer = sheet.getByPlaceholder(/Type a message/i);
+    await composer.fill("Left Donald Clark a voicemail");
+    // The format row under the box closes on blur and moves Send, so leave the box before clicking.
+    await composer.blur();
+    await sheet.locator("button").filter({ has: page.getByText("send", { exact: true }) }).click();
+    await expect(composer).toHaveValue("", { timeout: 15000 });
+    await expect(sheet.getByText("Left Donald Clark a voicemail")).toBeVisible();
+    await expect.poll(async () => (await (await ctx.get(`${API}/doing/tasks/${taskId}`, { headers })).json()).conversationId, { timeout: 15000 }).toBeTruthy();
+  });
+
   test("a card opens a sheet that snoozes and completes it", async ({ page }) => {
     await page.goto("/mobile/me");
     await expect(mobileSignedInChrome(page)).toBeVisible({ timeout: 30000 });
@@ -222,6 +242,28 @@ test.describe.serial("Mobile my cards and tasks", () => {
       await expect(page.getByRole("link", { name: /John Smith/ }).last()).toBeVisible({ timeout: 20000 });
     } finally {
       const task = await (await ctx.get(`${API}/doing/tasks/${aboutTaskId}`, { headers })).json();
+      await ctx.post(`${API}/doing/tasks`, { headers, data: [{ ...task, status: "Closed", dateClosed: new Date().toISOString() }] });
+    }
+  });
+
+  // ChurchAppsSupport#1735: a note notification on a task the member created for someone else opens it in B1 Admin, not an empty My Tasks.
+  test("a task deep link the member only created hands off to B1 Admin", async ({ page }) => {
+    const created = await (await ctx.post(`${API}/doing/tasks`, {
+      headers,
+      data: [{ title: "Follow up with Donald Clark on ushers", status: "Open", assignedToType: "person", assignedToId: "PER00000027", assignedToLabel: "Michael Davis", createdByType: "person", createdById: DEMO_PERSON, createdByLabel: "Demo User", associatedWithType: "person", associatedWithId: "PER00000080", associatedWithLabel: "Donald Clark" }]
+    })).json();
+    const othersTaskId = created[0].id;
+    // B1 Admin is not running under test; answer its sign-in page so the handoff can land.
+    await page.route((url) => url.pathname.endsWith("/login") && url.searchParams.get("returnUrl") === `/serving/tasks/${othersTaskId}`, (route) => route.fulfill({ contentType: "text/html", body: "<h1>B1 Admin</h1>" }));
+    try {
+      await page.goto(`/mobile/myTasks?task=${othersTaskId}`);
+      await expect.poll(() => {
+        const url = new URL(page.url());
+        return url.pathname.endsWith("/login") ? `${url.searchParams.get("churchId")} ${url.searchParams.get("returnUrl")}` : "";
+      }, { timeout: 30000 }).toBe(`CHU00000001 /serving/tasks/${othersTaskId}`);
+      await expect(page.getByRole("heading", { name: "B1 Admin" })).toBeVisible();
+    } finally {
+      const task = await (await ctx.get(`${API}/doing/tasks/${othersTaskId}`, { headers })).json();
       await ctx.post(`${API}/doing/tasks`, { headers, data: [{ ...task, status: "Closed", dateClosed: new Date().toISOString() }] });
     }
   });
