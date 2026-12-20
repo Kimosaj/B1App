@@ -111,7 +111,7 @@
       "specs": ["stream-countdown.spec.ts", "realtime-stream-chat.spec.ts", "mobile-content.spec.ts", "public-built-in.spec.ts"]
     },
     "bible": {
-      "src": ["src/app/[sdSlug]/(public)/[pageSlug]/components/BiblePage.tsx", "src/app/[sdSlug]/(public)/[pageSlug]/components/VotdPage.tsx", "src/app/[sdSlug]/mobile/components/screens/BiblePage.tsx", "src/app/[sdSlug]/mobile/components/screens/VotdPage.tsx", "src/app/[sdSlug]/mobile/components/screens/LessonsPage.tsx", "src/app/[sdSlug]/mobile/votd-image/**", "src/app/[sdSlug]/mobile/helpers/dailyVerses.ts", "src/app/[sdSlug]/mobile/helpers/shareVerse.ts"],
+      "src": ["src/app/[sdSlug]/(public)/[pageSlug]/components/BiblePage.tsx", "src/app/[sdSlug]/(public)/[pageSlug]/components/VotdPage.tsx", "src/app/[sdSlug]/mobile/components/screens/BiblePage.tsx", "src/app/[sdSlug]/mobile/components/screens/VotdPage.tsx", "src/app/[sdSlug]/mobile/components/screens/LessonsPage.tsx", "src/app/[sdSlug]/mobile/votd-image/**", "src/app/[sdSlug]/mobile/helpers/dailyVerses.ts", "src/app/[sdSlug]/mobile/helpers/dailyReferences.json", "src/app/[sdSlug]/mobile/helpers/shareVerse.ts", "src/helpers/bibleLink.ts"],
       "specs": ["public-built-in.spec.ts", "mobile-content.spec.ts", "seo.spec.ts"]
     },
     "blog": {
@@ -124,7 +124,7 @@
     },
     "publicPages": {
       "src": ["src/app/[sdSlug]/(public)/page.tsx", "src/app/[sdSlug]/(public)/[pageSlug]/page.tsx", "src/app/[sdSlug]/(public)/[pageSlug]/components/DefaultPageWrapper.tsx", "src/components/Header.tsx", "src/components/SiteWidgets.tsx", "src/components/CascadingMenus/**", "src/components/layouts/**", "src/components/RestrictedPage.tsx", "src/components/YoutubeBackground.tsx", "src/components/DropMalformedHash.tsx", "src/hooks/useHashScroll.ts", "src/helpers/RedirectHelper.ts", "src/styles/youtubeBackground.module.css"],
-      "specs": ["public-home.spec.ts", "public-pages-no-error-shell.spec.ts", "public-fragment-link-scroll.spec.ts", "public-built-in.spec.ts", "public-restricted-page.spec.ts", "code-review-core.spec.ts", "hide-public-site.spec.ts", "site-announcement-bar.spec.ts"]
+      "specs": ["public-home.spec.ts", "public-pages-no-error-shell.spec.ts", "public-fragment-link-scroll.spec.ts", "public-built-in.spec.ts", "public-restricted-page.spec.ts", "code-review-core.spec.ts", "hide-public-site.spec.ts", "site-announcement-bar.spec.ts", "public-theme-primary-color.spec.ts"]
     },
     "embed": {
       "src": ["src/app/[sdSlug]/embed/**", "src/helpers/embed.ts", "src/styles/embed.css"],
